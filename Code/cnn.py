@@ -6,6 +6,13 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
 from torch.utils.data import DataLoader
+import json, os
+
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.metrics import classification_report, confusion_matrix, f1_score, roc_auc_score, roc_curve
+
+from evaluation import save_fig
 
 
 # CNN class made with Pytorch 
@@ -49,16 +56,16 @@ class Net(nn.Module):
         head.append(nn.Linear(d, n_classes))  # no ReLU/softmax on the logits
         self.head = nn.Sequential(*head)
 
+    # Returns raw logits
     def forward(self, x):
-        # Returns raw logits
         return self.head(self.features(x))
 
+    # y: class indices, torch.long, shape [N] (NOT one-hot)
     def loss(self, x, y):
-        # y: class indices, torch.long, shape [N] (NOT one-hot)
         return self.criterion(self(x), y)
 
+    # Predicted class indices, or one-hot encoded if requested
     def predict(self, x, one_hot=False):
-        # Predicted class indices, or one-hot encoded if requested
         with torch.no_grad():
             self.eval()
             pred = self(x).argmax(dim=1)
@@ -133,9 +140,9 @@ class CNN:
         return loss / n, correct / n
 
 
+    # Softmax probabilities [N, n_classes] and true labels [N], in loader order
+    # (use a loader with shuffle=False if the order has to match the dataset)
     def predict_proba(self, loader):
-        # Softmax probabilities [N, n_classes] and true labels [N], in loader order
-        # (use a loader with shuffle=False if the order has to match the dataset)
         self.net.eval()
         P, Y = [], []
         with torch.no_grad():
@@ -145,15 +152,14 @@ class CNN:
         return torch.cat(P).numpy(), torch.cat(Y).numpy()
 
 
+# Train one configuration: cfg = {"arch": name in archs, "lr": ..., "wd": ...}
+# Returns (row of metrics, trained CNN), the signature expected by tuning.grid_search
+# Fresh loaders every run: the shuffle generator is re-seeded, so runs are comparable
 def run_cnn(cfg, archs, train_set, val_set, max_epochs, patience, seed=0, batch_size=128):
-    # Train one configuration: cfg = {"arch": name in archs, "lr": ..., "wd": ...}
-    # Returns (row of metrics, trained CNN), the signature expected by tuning.grid_search
-    # Fresh loaders every run: the shuffle generator is re-seeded, so runs are comparable
     g = torch.Generator().manual_seed(seed)
     tr = DataLoader(train_set, batch_size=batch_size, shuffle=True, generator=g)
     va = DataLoader(val_set, batch_size=512)
-    m = CNN(**archs[cfg["arch"]], learning_rate=cfg["lr"], weight_decay=cfg["wd"],
-            max_epochs=max_epochs, patience=patience, seed=seed)
+    m = CNN(**archs[cfg["arch"]], learning_rate=cfg["lr"], weight_decay=cfg["wd"], max_epochs=max_epochs, patience=patience, seed=seed)
     hist = m.fit(tr, va)
     best = min(hist, key=lambda h: h["val_loss"])
     row = {**cfg, "val_acc": best["val_acc"], "val_loss": best["val_loss"],
@@ -162,18 +168,51 @@ def run_cnn(cfg, archs, train_set, val_set, max_epochs, patience, seed=0, batch_
     return row, m
 
 
+# Returns a callback (row, model) that stores the weights together with their config
 def save_cnn(path):
-    # Returns a callback (row, model) that stores the weights together with their config
     def _save(row, m):
         row = {k: (v.item() if hasattr(v, "item") else v) for k, v in row.items()}  # numpy -> python
         torch.save({"row": row, "state": m.net.state_dict()}, path)
     return _save
 
 
+# Rebuild a Net from a checkpoint written by save_cnn 
 def load_net(path, archs):
-    # Rebuild a Net from a checkpoint written by save_cnn (or by the older {"cfg", "state"} format)
     ck = torch.load(path)
     row = ck.get("row", ck.get("cfg"))
     net = Net(**archs[row["arch"]])
     net.load_state_dict(ck["state"])
     return net
+
+
+
+# For the final models
+# Train the same configuration with different seeds, and stores (validation accuracy, test probabilities, n_params, train time)
+# in data/cnn_seed<s>.npz together with the identity of the run (cfg, arch, epochs, patience). 
+# If the file exists and the identity is unchanged nothing is retrained. 
+# Returns one dict per seed: the input of evaluation.cnn_final_report.
+def cnn_seed_results(cfg, archs, train_set, val_set, test_set, seeds, max_epochs, patience, cache_dir="data"):
+    os.makedirs(cache_dir, exist_ok=True)
+    val_loader = DataLoader(val_set, batch_size=512)
+    test_loader = DataLoader(test_set, batch_size=512)   # shuffle=False: same order as the dataset
+    key = json.dumps({"cfg": cfg, "arch": archs[cfg["arch"]], "epochs": max_epochs, "patience": patience},
+                     sort_keys=True, default=str)
+    results = []
+    for s in seeds:
+        path = f"{cache_dir}/cnn_seed{s}.npz"
+        if os.path.exists(path):
+            with np.load(path) as z:
+                if str(z["key"]) == key:
+                    results.append({k: z[k].item() if z[k].ndim == 0 else z[k]
+                                    for k in ("val_acc", "P", "Y", "n_params", "train_time")})
+                    print(f"[cnn] seed {s}: loaded from {path}")
+                    continue
+            print(f"[cnn] seed {s}: {path} is from a different configuration, retraining")
+        _, m = run_cnn(cfg, archs, train_set, val_set, max_epochs, patience, seed=s)
+        val_acc = m.evaluate(val_loader)[1]
+        P, Y = m.predict_proba(test_loader)               # test set: only here, once per seed
+        np.savez(path, key=key, val_acc=val_acc, P=P, Y=Y, n_params=m.n_params, train_time=m.train_time)
+        results.append({"val_acc": float(val_acc), "P": P, "Y": Y,
+                        "n_params": int(m.n_params), "train_time": float(m.train_time)})
+        print(f"[cnn] seed {s}: trained, val acc {val_acc:.4f}")
+    return results
