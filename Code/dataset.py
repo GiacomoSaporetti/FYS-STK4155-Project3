@@ -30,3 +30,12 @@ def make_loaders(train, val, test, batch_size=128, seed=0):
     val_loader = DataLoader(val, batch_size=512)
     test_loader = DataLoader(test, batch_size=512)   # to be used once, at the very end
     return train_loader, val_loader, test_loader
+
+# Flattened pixels in [0,1], shape (N, 784), and labels (N,) of a dataset or Subset, in the same
+# order as the loaders: this is how the non-CNN methods get the SAME split
+def as_arrays(ds):
+    base, idx = (ds.dataset, np.asarray(ds.indices)) if isinstance(ds, Subset) else (ds, slice(None))
+    X = base.data.numpy()[idx]
+    X = X.reshape(len(X), -1).astype(np.float32) / 255.0
+    y = base.targets.numpy()[idx]
+    return X, y

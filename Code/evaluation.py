@@ -14,11 +14,12 @@ def save_fig(name):
 
 
 
-# Final evaluation of CNN
-#   results: output of cnn_seed_results, one dict per seed
+# Final evaluation of ONE method on the test set (CNN, FFNN, ...)
+#   tag:     name of the method ("cnn", "ffnn"): used in titles and names of the figures
+#   results: output of seed_results, one dict per seed
 #   images:  test images [N, 28, 28], in the same order as the labels (to show the mistakes)
 #   names:   class names, e.g. full.classes
-def cnn_final_report(results, images, names):
+def final_report(tag, results, images, names):
     P_list = [r["P"] for r in results]          # test probabilities of each seed, [N, 10]
     Y = results[0]["Y"]                         # true labels [N], the same for every seed
     val_accs = [r["val_acc"] for r in results]
@@ -32,10 +33,10 @@ def cnn_final_report(results, images, names):
     se_binomial = np.sqrt(p * (1 - p) / len(Y))                     # finite test set
     time_s = np.mean([r["train_time"] for r in results])
 
-    print(f"cnn val acc: {np.mean(val_accs):.4f}")
-    print(f"cnn test acc: {p:.4f} ± {std_seeds:.4f} (seeds), binomial SE ≈ {se_binomial:.4f}, "
+    print(f"[{tag}] val acc: {np.mean(val_accs):.4f}")
+    print(f"[{tag}] test acc: {p:.4f} ± {std_seeds:.4f} (seeds), binomial SE ≈ {se_binomial:.4f}, "
           f"macro F1 {np.mean(f1s):.4f}")
-    print(f"cnn params: {results[0]['n_params']:,} | train time: {time_s:.0f} s per model")
+    print(f"[{tag}] params: {results[0]['n_params']:,} | train time: {time_s:.0f} s per model")
 
     # ---------- Details of ONE model: the seed with the best validation accuracy ----------
     P = P_list[int(np.argmax(val_accs))]
@@ -48,8 +49,8 @@ def cnn_final_report(results, images, names):
     sns.heatmap(cm / cm.sum(1, keepdims=True), annot=True, fmt=".2f", cmap="Blues",
                 xticklabels=names, yticklabels=names, cbar_kws={"label": "fraction of true class"})
     plt.xticks(rotation=45, ha="right")
-    plt.xlabel("predicted"); plt.ylabel("true"); plt.title(f"Confusion matrix (cnn, test)")
-    save_fig(f"cnn_confusion")
+    plt.xlabel("predicted"); plt.ylabel("true"); plt.title(f"Confusion matrix ({tag}, test)")
+    save_fig(f"{tag}_confusion")
 
     # The 6 most frequent mistakes, as true -> predicted: number of images
     mistakes = [(cm[i, j], names[i], names[j]) for i in range(K) for j in range(K) if i != j]
@@ -66,8 +67,8 @@ def cnn_final_report(results, images, names):
         plt.plot(fpr, tpr, label=f"{names[k]} (AUC {auc[k]:.3f})")
     plt.xlim(0, 0.3); plt.ylim(0.6, 1.0)        # zoom on the corner: the curves are close to 1
     plt.xlabel("false positive rate"); plt.ylabel("true positive rate")
-    plt.title(f"ROC, 3 hardest classes (cnn, zoomed)"); plt.legend(loc="lower right")
-    save_fig(f"cnn_roc")
+    plt.title(f"ROC, 3 hardest classes ({tag}, zoomed)"); plt.legend(loc="lower right")
+    save_fig(f"{tag}_roc")
 
     # The 12 mistakes made with the highest confidence
     wrong = np.where(pred != Y)[0]
@@ -77,7 +78,7 @@ def cnn_final_report(results, images, names):
         ax.imshow(images[i], cmap="gray"); ax.axis("off")
         ax.set_title(f"{names[Y[i]]}\n→ {names[pred[i]]} ({P[i].max():.2f})", fontsize=8)
     plt.tight_layout()
-    save_fig(f"cnn_errors")
+    save_fig(f"{tag}_errors")
 
     return {"test_acc": p, "acc_std_seeds": std_seeds, "acc_se_binomial": se_binomial,
             "f1_macro": np.mean(f1s), "n_params": results[0]["n_params"], "time_s": time_s}

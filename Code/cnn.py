@@ -142,7 +142,7 @@ class CNN:
 
     # Softmax probabilities [N, n_classes] and true labels [N], in loader order
     # (use a loader with shuffle=False if the order has to match the dataset)
-    def predict_proba(self, loader):
+    def predict_probability(self, loader):
         self.net.eval()
         P, Y = [], []
         with torch.no_grad():
@@ -188,10 +188,12 @@ def load_net(path, archs):
 
 # For the final models
 # Train the same configuration with different seeds, and stores (validation accuracy, test probabilities, n_params, train time)
-# in data/cnn_seed<s>.npz together with the identity of the run (cfg, arch, epochs, patience). 
+# in data/<tag>_seed<s>.npz together with the identity of the run (cfg, arch, epochs, patience). 
 # If the file exists and the identity is unchanged nothing is retrained. 
-# Returns one dict per seed: the input of evaluation.cnn_final_report.
-def cnn_seed_results(cfg, archs, train_set, val_set, test_set, seeds, max_epochs, patience, cache_dir="data"):
+# Returns one dict per seed: the input of evaluation.final_report.
+# tag: name of the method ("cnn", "ffnn"), used in the names of the files
+# run_fn: function that trains one configuration (run_cnn, ffnn.run_ffnn); patience is not used by the FFNN
+def seed_results(tag, cfg, archs, train_set, val_set, test_set, seeds, max_epochs, patience=None, run_fn=run_cnn, cache_dir="data"):
     os.makedirs(cache_dir, exist_ok=True)
     val_loader = DataLoader(val_set, batch_size=512)
     test_loader = DataLoader(test_set, batch_size=512)   # shuffle=False: same order as the dataset
@@ -199,20 +201,20 @@ def cnn_seed_results(cfg, archs, train_set, val_set, test_set, seeds, max_epochs
                      sort_keys=True, default=str)
     results = []
     for s in seeds:
-        path = f"{cache_dir}/cnn_seed{s}.npz"
+        path = f"{cache_dir}/{tag}_seed{s}.npz"
         if os.path.exists(path):
             with np.load(path) as z:
                 if str(z["key"]) == key:
                     results.append({k: z[k].item() if z[k].ndim == 0 else z[k]
                                     for k in ("val_acc", "P", "Y", "n_params", "train_time")})
-                    print(f"[cnn] seed {s}: loaded from {path}")
+                    print(f"[{tag}] seed {s}: loaded from {path}")
                     continue
-            print(f"[cnn] seed {s}: {path} is from a different configuration, retraining")
-        _, m = run_cnn(cfg, archs, train_set, val_set, max_epochs, patience, seed=s)
+            print(f"[{tag}] seed {s}: {path} is from a different configuration, retraining")
+        _, m = run_fn(cfg, archs, train_set, val_set, max_epochs, patience, seed=s)
         val_acc = m.evaluate(val_loader)[1]
-        P, Y = m.predict_proba(test_loader)               # test set: only here, once per seed
+        P, Y = m.predict_probability(test_loader)               # test set: only here, once per seed
         np.savez(path, key=key, val_acc=val_acc, P=P, Y=Y, n_params=m.n_params, train_time=m.train_time)
         results.append({"val_acc": float(val_acc), "P": P, "Y": Y,
                         "n_params": int(m.n_params), "train_time": float(m.train_time)})
-        print(f"[cnn] seed {s}: trained, val acc {val_acc:.4f}")
+        print(f"[{tag}] seed {s}: trained, val acc {val_acc:.4f}")
     return results
