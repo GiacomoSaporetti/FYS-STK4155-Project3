@@ -71,6 +71,39 @@ class Net(nn.Module):
             pred = self(x).argmax(dim=1)
             return F.one_hot(pred, self.n_classes) if one_hot else pred
 
+    # Learned filters of the first convolutional layer, and the feature maps they produce (after ReLU)
+    # on some images of a dataset. data: dataset (e.g. test), idx: indices of the images,
+    # names: class names. Two figures: the filters (red = positive weights, blue = negative) and the feature maps
+    def show_filters(self, data, idx, names, fname="cnn"):
+        self.eval()
+        W = self.features[0].weight.detach().cpu().numpy()[:, 0]   # [n_filters, k, k] (one input channel)
+        n, v = len(W), np.abs(W).max()
+
+        # Figure 1: the filters (white = 0)
+        cols = 8
+        rows = int(np.ceil(n / cols))
+        fig, axs = plt.subplots(rows, cols, figsize=(cols, 1.1 * rows), squeeze=False)
+        for ax in axs.ravel():
+            ax.axis("off")
+        for ax, w in zip(axs.ravel(), W):
+            ax.imshow(w, cmap="bwr", vmin=-v, vmax=v)
+        save_fig(f"{fname}_filters")
+
+        # Figure 2: for each image, the original (left) and the output of the first convolution + ReLU
+        # for each filter a bright pixel means that the filter found its pattern there
+        images = torch.stack([data[i][0] for i in idx]).to(next(self.parameters()).device)
+        with torch.no_grad():
+            maps = self.features[:2](images).cpu().numpy()          # [n_images, n_filters, H, W]
+        fig, axs = plt.subplots(len(idx), n + 1, figsize=(0.75 * (n + 1), 1.0 * len(idx)), squeeze=False)
+        for ax in axs.ravel():
+            ax.axis("off")
+        for r, i in enumerate(idx):
+            axs[r, 0].imshow(images[r, 0].cpu().numpy(), cmap="gray")
+            axs[r, 0].set_title(names[data[i][1]], fontsize=7)
+            for c in range(n):
+                axs[r, c + 1].imshow(maps[r, c], cmap="gray")
+        save_fig(f"{fname}_maps")
+
 
 def set_seed(seed=0):
     random.seed(seed); np.random.seed(seed)
@@ -151,6 +184,9 @@ class CNN:
                 Y.append(y)
         return torch.cat(P).numpy(), torch.cat(Y).numpy()
 
+    def show_filters(self):
+        self.net.show_filters()
+
 
 # Train one configuration: cfg = {"arch": name in archs, "lr": ..., "wd": ...}
 # Returns (row of metrics, trained CNN), the signature expected by tuning.grid_search
@@ -218,3 +254,4 @@ def seed_results(tag, cfg, archs, train_set, val_set, test_set, seeds, max_epoch
                         "n_params": int(m.n_params), "train_time": float(m.train_time)})
         print(f"[{tag}] seed {s}: trained, val acc {val_acc:.4f}")
     return results
+

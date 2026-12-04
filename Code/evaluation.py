@@ -1,6 +1,7 @@
 import os
 
 import matplotlib.pyplot as plt
+import pandas as pd
 import numpy as np
 import seaborn as sns
 from sklearn.metrics import classification_report, confusion_matrix, f1_score, roc_auc_score, roc_curve
@@ -82,3 +83,29 @@ def final_report(tag, results, images, names):
 
     return {"test_acc": p, "acc_std_seeds": std_seeds, "acc_se_binomial": se_binomial,
             "f1_macro": np.mean(f1s), "n_params": results[0]["n_params"], "time_s": time_s}
+
+
+
+
+def _mean_std(x, digits):
+    sd = np.std(x, ddof=1) if len(x) > 1 else np.nan
+    return f"{np.mean(x):.{digits}f} ± {sd:.{digits}f}"
+
+
+# One row per method: parameters, training time, test accuracy and macro F1 (mean ± std over the seeds),
+# and the binomial standard error of the accuracy.
+# results: dict {"CNN": cnn_res, "FFNN": ffnn_res}, the outputs of seed_results
+def summary_table(results):
+    rows = []
+    for name, res in results.items():
+        Y = res[0]["Y"]
+        accs = [(r["P"].argmax(1) == Y).mean() for r in res]
+        f1s = [f1_score(Y, r["P"].argmax(1), average="macro") for r in res]
+        p = np.mean(accs)
+        rows.append({"Method": name,
+                     "Parameters": res[0]["n_params"],
+                     "Training time (s)": _mean_std([r["train_time"] for r in res], 0),
+                     "Test accuracy": _mean_std(accs, 4),
+                     "SE (binomial)": f"{np.sqrt(p * (1 - p) / len(Y)):.4f}",
+                     "Macro F1": _mean_std(f1s, 4)})
+    return pd.DataFrame(rows)
