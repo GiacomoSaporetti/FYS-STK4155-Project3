@@ -1,4 +1,4 @@
-# FYS-STK4155 - Project 3
+# FYS-STK4155 - Project 3 (Path B)
 
 **Authors:** Giacomo Saporetti, Amanda Rae Josephine, Narne Abhinav Chowdhary
 
@@ -35,8 +35,8 @@
 Clone the repository:
 
 ```bash
-git clone https://github.com/AmandaRaeJ16/FYS-STK4155-Project2
-cd FYS-STK4155-Project2
+git clone https://github.com/GiacomoSaporetti/FYS-STK4155-Project3
+cd FYS-STK4155-Project3
 ```
 
 Create a virtual environment (recommended) and install the dependencies:

@@ -198,9 +198,7 @@ def run_cnn(cfg, archs, train_set, val_set, max_epochs, patience, seed=0, batch_
     m = CNN(**archs[cfg["arch"]], learning_rate=cfg["lr"], weight_decay=cfg["wd"], max_epochs=max_epochs, patience=patience, seed=seed)
     hist = m.fit(tr, va)
     best = min(hist, key=lambda h: h["val_loss"])
-    row = {**cfg, "val_acc": best["val_acc"], "val_loss": best["val_loss"],
-           "best_epoch": best["epoch"], "epochs_run": len(hist),
-           "n_params": m.n_params, "time_s": m.train_time}
+    row = {**cfg, "val_acc": best["val_acc"], "val_loss": best["val_loss"], "best_epoch": best["epoch"], "epochs_run": len(hist), "n_params": m.n_params, "time_s": m.train_time}
     return row, m
 
 

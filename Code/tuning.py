@@ -7,7 +7,6 @@ import pandas as pd
 # so an interrupted search resumes where it stopped. Returns ALL rows of the CSV.
 # With save_fn(row, model), the model is saved only when the metric improves
 # (runs already in the CSV count too, so a resume does not overwrite a better model).
-# NOTE: avoid None in a grid (it becomes NaN in the CSV and the run would be repeated).
 def grid_search(run_fn, grid, csv_path, save_fn=None, metric="val_acc"):
     os.makedirs(os.path.dirname(csv_path) or ".", exist_ok=True)
     rows = (pd.read_csv(csv_path, float_precision="round_trip").to_dict("records")

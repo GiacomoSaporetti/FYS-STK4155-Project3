@@ -11,8 +11,8 @@ def _arrays(data):
     return as_arrays(data.dataset if isinstance(data, DataLoader) else data)
 
 
-# Our own ScratchClassifier (Project 2) with the interface of cnn.CNN: evaluate, predict_probability -> (P, Y),
-# n_params, train_time. So grid_search, seed_results and the final report work unchanged.
+# Our own ScratchClassifier (Project 2) with the interface of cnn.CNN to have the same code for both in the Notebook.
+# grid_search, seed_results and the final report work unchanged.
 class FFNN:
     def __init__(self, hidden_layers, activation, learning_rate, l2, epochs, patience=None, seed=0):
         self.net = ScratchClassifier(hidden_layers, activation, seed=seed)
